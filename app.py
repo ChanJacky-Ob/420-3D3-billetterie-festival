@@ -1,39 +1,102 @@
+# ============================================================
+# app.py — Story 1
+# Programme du festival avec classes Python
+# ============================================================
 from flask import Flask, render_template, request
-from model import Composant, Spectacle, Journee, Festival
+from model import Festival, Journee, Spectacle
+from Tri import TriParJour, TriParScene, TriParCategorie, ContexteAffichage
+from registre import Registre
 
 app = Flask(__name__)
 
-# --- Données de départ ---
-# Vous remplacerez ces structures par vos propres classes au fil des stories.
-Vendredi = Journee("Vendredi")
-Vendredi.ajouter_spectacle(Spectacle("Les Étoiles du Nord", "Grande Scène", "19h00", "pop", 5, 45.0))
-Vendredi.ajouter_spectacle(Spectacle("DJ Soleil", "Grande Scène", "22h00", "électro", 5, 40.0))
-Vendredi.ajouter_spectacle(Spectacle("Trio Harmonie", "Scène Jazz", "18h00", "jazz", 3, 35.0))
-Samedi = Journee("Samedi")
-Samedi.ajouter_spectacle(Spectacle("Voix du Fleuve", "Grande Scène", "20h00", "folk", 5, 50.0))
-Samedi.ajouter_spectacle(Spectacle("Quatuor Montréal", "Scène Classique", "17h00", "classique", 4, 55.0))
-Samedi.ajouter_spectacle(Spectacle("Rythmes du Monde", "Scène Jazz", "21h00", "world", 3, 38.0))
-Dimanche = Journee("Dimanche")
-Dimanche.ajouter_spectacle(Spectacle("Grand Finale", "Grande Scène", "21h00", "pop", 5, 60.0))
-Dimanche.ajouter_spectacle(Spectacle("Jazz Fusion Session", "Scène Jazz", "16h00", "jazz", 3, 35.0))
-Dimanche.ajouter_spectacle(Spectacle("Acoustic Corner", "Scène Émergence", "14h00", "folk", 2, 25.0))
 
-FESTIVAL = Festival("Festival de Musique")
-FESTIVAL.ajouter_journee(Vendredi)
-FESTIVAL.ajouter_journee(Samedi)
-FESTIVAL.ajouter_journee(Dimanche)
-s1 = Spectacle("Concert", "Scène A", "20h00", "Rock", 100, 25.00, "disponible")
+# ============================================================
+# Données du festival
+# ============================================================
 
-s2 = Spectacle("Concert", "Scène A", "20h00", "Rock", 100, 25.00, "disponible")
-print(s1==s2)
+mon_festival = Festival("Festival Montréal en Fête")
+
+vendredi = Journee("Vendredi")
+samedi   = Journee("Samedi")
+dimanche = Journee("Dimanche")
+
+vendredi.ajouter(Spectacle("Les Étoiles du Nord",  "Grande Scène",    "19h00", "pop",       5, 45.0))
+vendredi.ajouter(Spectacle("DJ Soleil",             "Grande Scène",    "22h00", "électro",   5, 40.0))
+vendredi.ajouter(Spectacle("Trio Harmonie",         "Scène Jazz",      "18h00", "jazz",      3, 35.0))
+
+samedi.ajouter(Spectacle("Voix du Fleuve",          "Grande Scène",    "20h00", "folk",      5, 50.0))
+samedi.ajouter(Spectacle("Quatuor Montréal",        "Scène Classique", "17h00", "classique", 4, 55.0))
+samedi.ajouter(Spectacle("Rythmes du Monde",        "Scène Jazz",      "21h00", "world",     3, 38.0))
+
+dimanche.ajouter(Spectacle("Grand Finale",          "Grande Scène",    "21h00", "pop",       5, 60.0))
+dimanche.ajouter(Spectacle("Jazz Fusion Session",   "Scène Jazz",      "16h00", "jazz",      3, 35.0))
+dimanche.ajouter(Spectacle("Acoustic Corner",       "Scène Émergence", "14h00", "folk",      2, 25.0))
+
+mon_festival.ajouter(vendredi)
+mon_festival.ajouter(samedi)
+mon_festival.ajouter(dimanche)
+
+
+# ============================================================
+# Routes
+# ============================================================
+
 @app.route("/")
 def accueil():
-    tri = request.args.get("tri", "jour")
-    # Construction du programme par jour (par défaut, avant la story 2)
-    
-    programme = {j.nom: j.spectacles for j in FESTIVAL.journees}
-    return render_template("accueil.html", festival=FESTIVAL, programme=programme, tri=tri)
+    tri       = request.args.get("tri", "jour")
+    contexte  = ContexteAffichage(tri)
+    programme = contexte.organiser(mon_festival)
+    return render_template("accueil.html",
+                           festival=mon_festival,
+                           programme=programme,
+                           tri=tri)
+@app.route("/reserver", methods=["GET"])
+def reserver():
+    # Récupérer tous les spectacles disponibles (toutes journées confondues)
+    disponibles = [
+        s for j in mon_festival.journees
+        for s in j.spectacles
+        if s.statut != "complet"
+    ]
+    return render_template("reservation.html", spectacles=disponibles)
 
+
+@app.route("/reserver", methods=["POST"])
+def reserver_post():
+    nom_client    = request.form["nom_client"]
+    nom_spectacle = request.form["spectacle"]
+
+    spectacle_choisi = None
+    for journee in mon_festival.journees:
+        for s in journee.spectacles:
+            if s.nom == nom_spectacle:
+                spectacle_choisi = s
+                break
+
+    if spectacle_choisi is None or spectacle_choisi.statut == "complet":
+        disponibles = [s for j in mon_festival.journees for s in j.spectacles if s.statut != "complet"]
+        return render_template("reservation.html",
+                               spectacles=disponibles,
+                               erreur="Ce spectacle est complet ou introuvable.")
+
+    # Créer le billet et enregistrer la réservation — à vous d'implémenter
+    billet = get_billet("spectacle", spectacle_choisi)   # votre fabrique
+    Registre().ajouter(nom_client, billet)               # votre registre
+
+    return redirect(url_for("confirmation",
+                            nom=nom_client,
+                            type_billet="spectacle",
+                            cible=spectacle_choisi.nom,
+                            prix=billet.prix()))
+
+
+@app.route("/confirmation")
+def confirmation():
+    return render_template("confirmation.html",
+                           nom=request.args.get("nom"),
+                           type_billet=request.args.get("type_billet"),
+                           cible=request.args.get("cible"),
+                           prix=request.args.get("prix"))
 
 if __name__ == "__main__":
     app.run(debug=True)
